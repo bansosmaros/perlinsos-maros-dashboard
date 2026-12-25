@@ -1,0 +1,20 @@
+// Simulasi peran petugas Si PamaN
+(function(){
+ const el=id=>document.getElementById(id),mk=(t,s,c)=>{const n=document.createElement(t);if(s!==undefined)n.textContent=s;if(c)n.className=c;return n};
+ const profiles=[{id:'desa',label:'Operator Desa A · Bantimurung',role:'desa'},{id:'desaB',label:'Operator Desa B · Bantimurung',role:'desa'},{id:'kec',label:'Operator Kecamatan Bantimurung',role:'kec'},{id:'kab',label:'Operator Kabupaten Maros',role:'kab'},{id:'peng',label:'Pengelola DTSEN Dinas Sosial',role:'peng'}];
+ const services=['Pembaruan Data Keluarga DTSEN','Usulan Program PKH','Usulan Program BPNT','Usulan Program Bantuan Iuran Jaminan Kesehatan','Pindah Domisili DTSEN','Reaktivasi DTSEN','Pendaftaran Bayi Baru Lahir','Laporan Individu Meninggal','Laporan Status Disabilitas','Laporan Status Kehamilan','Laporan Status Yatim dan Piatu'];
+ const area={desa:'Desa A · Bantimurung',desaB:'Desa B · Bantimurung',kec:'Kecamatan Bantimurung',kab:'Kabupaten Maros',peng:'Dinas Sosial Maros'};
+ let rows,serial,selected;const stamp=()=>new Date().toLocaleString('id-ID',{timeZone:'Asia/Makassar'})+' WITA';
+ function init(){rows=[{id:1,owner:'desa',service:services[0],status:'Menunggu pemeriksaan',history:['Laporan contoh dikirim']},{id:2,owner:'desaB',service:services[1],status:'Perlu perbaikan',history:['Laporan contoh dikirim','Diminta perbaikan']}];serial=3;selected=null;render()}
+ profiles.forEach(p=>el('simProfile').add(new Option(p.label,p.id)));services.forEach(s=>el('simService').add(new Option(s,s)));
+ function render(){const id=el('simProfile').value,p=profiles.find(x=>x.id===id);el('simRoleInfo').textContent='Profil contoh aktif · '+p.label;el('simForm').hidden=!(p.role==='desa'||p.role==='kec');el('simRows').replaceChildren();const shown=rows.filter(r=>p.role==='desa'?r.owner===id:p.role==='kec'?['desa','desaB','kec'].includes(r.owner):true);
+ shown.forEach(r=>{const tr=mk('tr');[r.id,area[r.owner],r.service,r.status].forEach(v=>tr.append(mk('td',v)));const td=mk('td'),b=mk('button','Lihat','secondary');b.onclick=()=>{selected=r.id;render()};td.append(b);tr.append(td);el('simRows').append(tr)});
+ const box=el('simAction');box.replaceChildren();const r=shown.find(x=>x.id===selected);if(!r){box.append(mk('p','Pilih Lihat pada laporan untuk mencoba tindakan.','muted'));return}
+ box.append(mk('h3','Laporan #'+r.id),mk('p',r.service+' · '+r.status));r.history.forEach(h=>box.append(mk('p',h,'muted')));
+ let actions=[];if(p.role==='kab'&&r.status==='Menunggu pemeriksaan')actions=['Minta perbaikan','Tolak','Teruskan untuk persetujuan'];if(p.role==='peng'&&r.status==='Menunggu persetujuan')actions=['Setujui'];if((p.role==='desa'||p.role==='kec')&&r.owner===id&&r.status==='Perlu perbaikan')actions=['Kirim ulang'];
+ const note=mk('textarea');note.placeholder='Catatan contoh';if(actions.length)box.append(note);
+ const statuses={'Minta perbaikan':'Perlu perbaikan','Tolak':'Ditolak','Teruskan untuk persetujuan':'Menunggu persetujuan','Setujui':'Disetujui','Kirim ulang':'Menunggu pemeriksaan'};
+ actions.forEach(a=>{const b=mk('button',a,'secondary');b.onclick=()=>{if(['Minta perbaikan','Tolak'].includes(a)&&!note.value.trim()){note.setCustomValidity('Isi catatan terlebih dahulu');note.reportValidity();note.oninput=()=>note.setCustomValidity('');return}r.status=statuses[a];r.history.push(stamp()+' · '+p.label+' · '+a+(note.value.trim()?' · '+note.value.trim():''));render()};box.append(b)})}
+ el('simForm').onsubmit=e=>{e.preventDefault();const id=el('simProfile').value,p=profiles.find(x=>x.id===id);if(!['desa','kec'].includes(p.role))return;selected=serial++;rows.unshift({id:selected,owner:id,service:el('simService').value,status:'Menunggu pemeriksaan',history:[stamp()+' · '+p.label+' · Laporan dikirim']});render()};
+ el('simProfile').onchange=()=>{selected=null;render()};el('simReset').onclick=init;init();
+})();
