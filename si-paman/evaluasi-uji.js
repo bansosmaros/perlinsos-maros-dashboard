@@ -1,0 +1,11 @@
+// Lembar evaluasi uji coba Si PamaN
+(function(){
+ const el=id=>document.getElementById(id),mk=(tag,t)=>{const n=document.createElement(tag);if(t!==undefined)n.textContent=t;return n};
+ const scenarios=['Operator Desa mengirim laporan','Operator Kecamatan melihat laporan wilayah','Operator Kabupaten meminta perbaikan','Operator Desa mengirim ulang','Operator Kabupaten meneruskan laporan','Pengelola DTSEN menyetujui','Antrean PPKS dan riwayat tindakan','Rekap layanan dan cetak laporan SKP'];
+ const results=['Belum dicoba','Berhasil','Perlu perbaikan'];
+ function draw(){const host=el('evalRows');host.replaceChildren();scenarios.forEach((s,i)=>{const tr=mk('tr');tr.append(mk('td',i+1),mk('td',s));const td=mk('td'),sel=mk('select');sel.setAttribute('aria-label','Hasil skenario '+(i+1));results.forEach(v=>sel.add(new Option(v,v)));td.append(sel);tr.append(td);const noteTd=mk('td'),note=mk('textarea');note.placeholder='Catatan tanpa identitas warga';note.setAttribute('aria-label','Catatan skenario '+(i+1));noteTd.append(note);tr.append(noteTd);host.append(tr)});summary()}
+ function summary(){const vals=Array.from(el('evalRows').querySelectorAll('select')).map(x=>x.value);el('evalSummary').textContent=vals.filter(x=>x==='Berhasil').length+' berhasil · '+vals.filter(x=>x==='Perlu perbaikan').length+' perlu perbaikan · '+vals.filter(x=>x==='Belum dicoba').length+' belum dicoba'}
+ el('evalRows').onchange=summary;
+ el('evalDownload').onclick=()=>{const rows=Array.from(el('evalRows').querySelectorAll('tr')).map((tr,i)=>[scenarios[i],tr.querySelector('select').value,tr.querySelector('textarea').value]);const quote=v=>'"'+String(v).replace(/"/g,'""')+'"';const csv=[['Wilayah','Skenario','Hasil','Catatan'],...rows.map(r=>['Bantimurung',...r])].map(r=>r.map(quote).join(',')).join('\r\n');const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));const a=mk('a');a.href=url;a.download='Evaluasi-Si-PamaN-Bantimurung.csv';a.click();URL.revokeObjectURL(url)};
+ draw();
+})();
