@@ -1,0 +1,52 @@
+<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Si PamaN Maros | Uji Coba</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf2f6;color:#193248;font:16px/1.5 system-ui,sans-serif}main{max-width:1050px;margin:auto;padding:20px}header{background:linear-gradient(115deg,#15263e,#00686a);color:white;border-bottom:4px solid #efbe3b;border-radius:18px;padding:24px}h1,h2,p{margin:0 0 10px}h1{font-size:clamp(28px,5vw,42px)}h2{font-size:21px}section,.notice{background:white;border:1px solid #d2dfe6;border-radius:15px;padding:18px;margin-top:15px}.notice{background:#fff1ce;color:#684700}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px}.card{background:#e7f1ef;padding:13px;border-radius:10px}.num{font-size:28px;color:#00685f;font-weight:750}label{display:block;font-weight:650;margin:8px 0}input,select,textarea,button{font:inherit;border:1px solid #aabfc8;border-radius:9px;padding:10px;color:#193248;background:white;width:100%}button{background:#00685f;color:white;font-weight:700;cursor:pointer;width:auto;margin:5px 5px 5px 0}button.alt{background:#e0eaee;color:#193248}button:disabled{opacity:.5}textarea{min-height:65px}.muted{color:#526c7b;font-size:14px}.entry{padding:10px 0;border-bottom:1px solid #d5e1e6}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;min-width:490px}th,td{padding:9px;text-align:left;border-bottom:1px solid #d5e1e6}th{background:#eef3f5}.error{color:#9b2525}
+</style><main><header><p>DINAS SOSIAL KABUPATEN MAROS</p><h1>Si PamaN</h1><p>Ruang uji coba online DTSEN dan PPKS</p><p class="muted" style="color:#d9eeee" id="clock"></p></header>
+<div class="notice"><b>Mode uji coba.</b> Gunakan data fiktif saja. Pilihan peran digunakan untuk latihan dan tidak memberikan hak akses resmi. Laporan contoh disimpan di browser perangkat ini. Perangkat lain tidak melihat laporan yang sama.</div>
+<section><h2>Pilih peran latihan</h2><div class="grid"><label>Peran<select id="role"></select></label><label>Kecamatan<select id="district"></select></label><label>Desa/Kelurahan contoh<input id="village" value="Desa Contoh"></label></div><p class="muted">Berganti peran untuk mencoba tahapan berikutnya.</p></section>
+<section><h2>Ringkasan laporan</h2><div id="stats" class="grid"></div></section>
+<section id="form"></section>
+<section><h2>Daftar laporan latihan</h2><button class="alt" id="refresh">Muat ulang data browser</button><p id="message" role="status"></p><div class="scroll"><table><thead><tr><th>Nomor</th><th>Wilayah</th><th>Layanan</th><th>Status</th><th>Pilih</th></tr></thead><tbody id="rows"></tbody></table></div><div id="action"></div></section>
+<section><h2>Riwayat tindakan</h2><div id="history"></div></section></main>
+<script>
+const roles=['Operator Desa/Kelurahan','Operator Kecamatan','Operator Kabupaten','Pengelola DTSEN','Petugas Bidang','Admin Kabupaten'];
+const districts=['Bantimurung','Bontoa','Camba','Cenrana','Lau','Mallawa','Mandai','Maros Baru','Marusu','Moncongloe','Simbang','Tanralili','Tompobulu','Turikale'];
+const services=['Pembaruan Data Keluarga DTSEN','Usulan Program PKH','Usulan Program BPNT','Usulan Program Bantuan Iuran Jaminan Kesehatan','Pindah Domisili DTSEN','Reaktivasi DTSEN','Pendaftaran Bayi Baru Lahir','Laporan Individu Meninggal','Laporan Status Disabilitas','Laporan Status Kehamilan','Laporan Status Yatim dan Piatu','Laporan PPKS'];
+const fields=['Rehabilitasi Sosial','Perlindungan dan Jaminan Sosial','Pemberdayaan Sosial','Penanganan Fakir Miskin'];
+const el=id=>document.getElementById(id);
+function n(t,s,c){let x=document.createElement(t);if(s!==undefined)x.textContent=s;if(c)x.className=c;return x}
+function options(id,values){values.forEach(v=>el(id).add(new Option(v,v)))}
+options('role',roles);options('district',districts);
+let records=[],events=[],selected=0;const key='si-paman-uji-v1';
+try{let saved=JSON.parse(localStorage.getItem(key)||'{}');records=saved.records||[];events=saved.events||[]}catch{}
+function btn(t,fn,alt=false){let b=n('button',t,alt?'alt':'');b.type='button';b.onclick=fn;return b}
+function message(t,error=false){el('message').textContent=t;el('message').className=error?'error':'muted'}
+function save(t){events.unshift({time:new Date().toLocaleString('id-ID',{timeZone:'Asia/Makassar'}),text:t});try{localStorage.setItem(key,JSON.stringify({records,events}));message('Tersimpan di browser ini.')}catch{message('Penyimpanan browser tidak tersedia. Data hanya bertahan selama halaman terbuka.',true)}render()}
+function field(parent,label,control){let l=n('label',label);l.append(control);parent.append(l)}
+function render(){
+ let role=el('role').value;el('stats').replaceChildren();for(let [t,k] of [['Semua laporan',records.length],['Menunggu pemeriksaan',records.filter(r=>r.status==='Menunggu pemeriksaan').length],['Perlu perbaikan',records.filter(r=>r.status==='Perlu perbaikan').length],['Disetujui',records.filter(r=>r.status==='Disetujui').length]]){let c=n('div',undefined,'card');c.append(n('div',t),n('div',k,'num'));el('stats').append(c)}
+ let f=el('form');f.replaceChildren();if(role===roles[0]){
+ f.append(n('h2','Buat laporan contoh'));let form=n('form'),service=n('select');services.forEach(s=>service.add(new Option(s,s)));field(form,'Jenis layanan',service);
+ let date=n('input');date.type='date';date.required=true;let parts=Object.fromEntries(new Intl.DateTimeFormat('en',{timeZone:'Asia/Makassar',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));date.value=parts.year+'-'+parts.month+'-'+parts.day;field(form,'Tanggal kegiatan',date);
+ let qty=n('input');qty.type='number';qty.min='1';qty.max='10000';qty.value='1';qty.required=true;field(form,'Jumlah layanan contoh',qty);
+ let b=n('button','Kirim laporan contoh');b.type='submit';form.append(b);form.onsubmit=e=>{e.preventDefault();let village=el('village').value.trim();if(!village){message('Isi desa contoh.',true);return}let id=Math.max(0,...records.map(r=>r.id))+1;records.unshift({id,district:el('district').value,village,service:service.value,date:date.value,qty:Number(qty.value),status:'Menunggu pemeriksaan'});selected=id;save('Laporan #'+id+' dikirim')};f.append(form)
+ }else f.append(n('h2','Panduan peran'),n('p',({[roles[1]]:'Pilih laporan wilayah untuk mencatat pemantauan.',[roles[2]]:'Periksa laporan yang masuk, minta perbaikan, tolak, atau teruskan.',[roles[3]]:'Setujui laporan yang telah diperiksa.',[roles[4]]:'Catat tindak lanjut laporan PPKS yang diarahkan ke bidang.',[roles[5]]:'Lihat rekap seluruh laporan dan riwayat.'})[role]));
+ let visible=role===roles[1]?records.filter(r=>r.district===el('district').value):records;
+ el('rows').replaceChildren();for(let r of visible){let tr=n('tr');for(let v of ['#'+r.id,r.village+' / '+r.district,r.service,r.status])tr.append(n('td',v));let td=n('td');td.append(btn('Lihat',()=>{selected=r.id;render()},true));tr.append(td);el('rows').append(tr)}
+ if(!visible.some(r=>r.id===selected))selected=0;
+ let a=el('action');a.replaceChildren();let r=visible.find(r=>r.id===selected);if(r){
+ a.append(n('h2','Laporan #'+r.id),n('p',r.service+' · '+r.status),n('p',r.date+' | '+r.qty+' layanan','muted'));if(r.note)a.append(n('p','Catatan pemeriksaan: '+r.note));
+ if(role===roles[1])a.append(btn('Catat pemantauan',()=>save('Pemantauan kecamatan untuk #'+r.id)));
+ if(role===roles[2]&&r.status==='Menunggu pemeriksaan'){let note=n('textarea');field(a,'Catatan pemeriksaan',note);for(let s of ['Perlu perbaikan','Ditolak','Menunggu persetujuan'])a.append(btn(s==='Menunggu persetujuan'?'Teruskan ke Pengelola':s,()=>{if(s!=='Menunggu persetujuan'&&!note.value.trim()){note.focus();return}r.status=s;r.note=note.value.trim();save('Pemeriksaan #'+r.id+' menjadi '+s)},s!=='Menunggu persetujuan'))}
+ if(role===roles[0]&&r.status==='Perlu perbaikan')a.append(btn('Kirim ulang laporan contoh',()=>{r.status='Menunggu pemeriksaan';save('Laporan #'+r.id+' dikirim ulang')}));
+ if(role===roles[3]&&r.status==='Menunggu persetujuan'){let fieldSel=n('select');fields.forEach(s=>fieldSel.add(new Option(s,s)));if(r.service==='Laporan PPKS')field(a,'Bidang pengampu',fieldSel);a.append(btn('Setujui laporan',()=>{r.status='Disetujui';if(r.service==='Laporan PPKS')r.field=fieldSel.value;save('Laporan #'+r.id+' disetujui')}))}
+ if(role===roles[4]&&r.service==='Laporan PPKS'&&r.status==='Disetujui'){a.append(n('p','Bidang tujuan: '+(r.field||'Belum ditentukan')));let note=n('textarea');field(a,'Catatan tindak lanjut fiktif',note);a.append(btn('Catat tindak lanjut',()=>{if(!note.value.trim()){note.focus();return}r.status='Tindak lanjut selesai';save('Tindak lanjut #'+r.id+' dicatat: '+note.value.trim())}))}
+ }
+ el('history').replaceChildren();events.forEach(e=>el('history').append(n('div',e.time+' WITA — '+e.text,'entry')));
+}
+el('role').onchange=()=>{selected=0;render()};el('district').onchange=()=>{selected=0;render()};el('refresh').onclick=()=>{try{let d=JSON.parse(localStorage.getItem(key)||'{}');records=d.records||[];events=d.events||[];render();message('Data browser dimuat ulang.')}catch{message('Data tidak dapat dimuat.',true)}};
+function clock(){el('clock').textContent=new Date().toLocaleString('id-ID',{timeZone:'Asia/Makassar',dateStyle:'full',timeStyle:'medium'})+' WITA'}clock();setInterval(clock,1000);render();
+
+</script></html>
+
