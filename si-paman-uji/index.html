@@ -9,6 +9,65 @@
 <section id="form"></section>
 <section><h2>Daftar laporan latihan</h2><button class="alt" id="refresh">Muat ulang data browser</button><p id="message" role="status"></p><div class="scroll"><table><thead><tr><th>Nomor</th><th>Wilayah</th><th>Layanan</th><th>Status</th><th>Pilih</th></tr></thead><tbody id="rows"></tbody></table></div><div id="action"></div></section>
 <section><h2>Riwayat tindakan</h2><div id="history"></div></section></main>
+<style>
+#action{display:none}
+dialog#reportDialog{width:min(560px,94vw);max-height:88vh;overflow:auto;border:1px solid #bacdd5;border-radius:17px;padding:22px;color:#193248;background:white;box-shadow:0 16px 60px #102a4344}
+dialog::backdrop{background:#102a4377}
+#reportDialog .dialogHead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#reportDialog .dialogHead button{margin:0}
+#reportDialog .statusTag{display:inline-block;background:#e0efec;border-radius:20px;padding:4px 12px;margin:5px 0 14px;font-weight:650}
+#reportDialog .actions{margin-top:16px;border-top:1px solid #d2dfe6;padding-top:12px}
+</style>
+<dialog id="reportDialog" aria-labelledby="dialogTitle">
+ <div class="dialogHead"><h2 id="dialogTitle">Detail laporan</h2><button class="alt" id="closeReport" type="button">Tutup</button></div>
+ <div id="dialogBody"></div>
+</dialog>
+<script>
+let lastReportButton=null;
+const reportDialog=document.getElementById('reportDialog');
+document.getElementById('closeReport').onclick=()=>reportDialog.close();
+reportDialog.addEventListener('close',()=>{if(lastReportButton?.isConnected)lastReportButton.focus()});
+function openReport(id,button){
+ selected=id;lastReportButton=button||null;drawReport();
+ if(!reportDialog.open)reportDialog.showModal();
+}
+function drawReport(){
+ const r=records.find(x=>x.id===selected),body=document.getElementById('dialogBody');
+ body.replaceChildren();if(!r){body.append(n('p','Laporan tidak ditemukan.'));return}
+ document.getElementById('dialogTitle').textContent='Detail laporan #'+r.id;
+ body.append(n('span',r.status,'statusTag'),n('p','Wilayah: '+r.village+' / '+r.district),n('p','Layanan: '+r.service),n('p','Tanggal kegiatan: '+r.date),n('p','Jumlah layanan: '+r.qty));
+ if(r.note)body.append(n('p','Catatan pemeriksaan: '+r.note));
+ if(r.field)body.append(n('p','Bidang pengampu: '+r.field));
+ const box=n('div',undefined,'actions');body.append(box);
+ const role=el('role').value;
+ if(r.status==='Menunggu pemeriksaan'&&role!==roles[2]){
+  box.append(n('p','Laporan ini menunggu pemeriksaan Operator Kabupaten.'),btn('Buka verifikasi',()=>{el('role').value=roles[2];render();drawReport()}));
+ }else if(r.status==='Menunggu pemeriksaan'&&role===roles[2]){
+  box.append(n('h2','Verifikasi laporan'),n('p','Periksa detail laporan, lalu pilih tindakan.'));
+  const note=n('textarea');note.placeholder='Isi alasan jika meminta perbaikan atau menolak';field(box,'Catatan verifikasi',note);
+  function finish(status){
+   if(status!=='Menunggu persetujuan'&&!note.value.trim()){note.focus();note.setCustomValidity('Isi alasan terlebih dahulu.');note.reportValidity();return}
+   r.status=status;r.note=note.value.trim();save('Verifikasi #'+r.id+' menjadi '+status);drawReport();
+  }
+  note.oninput=()=>note.setCustomValidity('');
+  box.append(btn('Teruskan ke Pengelola DTSEN',()=>finish('Menunggu persetujuan')),btn('Minta perbaikan',()=>finish('Perlu perbaikan'),true),btn('Tolak laporan',()=>finish('Ditolak'),true));
+ }else if(r.status==='Menunggu persetujuan'){
+  box.append(btn('Buka persetujuan Pengelola DTSEN',()=>{el('role').value=roles[3];render();drawReport()}));
+  if(role===roles[3]){
+   const fs=n('select');fields.forEach(s=>fs.add(new Option(s,s)));if(r.service==='Laporan PPKS')field(box,'Bidang pengampu',fs);
+   box.append(btn('Setujui laporan',()=>{r.status='Disetujui';if(r.service==='Laporan PPKS')r.field=fs.value;save('Laporan #'+r.id+' disetujui');drawReport()}));
+  }
+ }else if(r.status==='Perlu perbaikan'){
+  box.append(btn('Kirim ulang laporan contoh',()=>{el('role').value=roles[0];r.status='Menunggu pemeriksaan';save('Laporan #'+r.id+' dikirim ulang');drawReport()}));
+ }else if(r.status==='Disetujui'&&r.service==='Laporan PPKS'){
+  box.append(btn('Buka tindak lanjut bidang',()=>{el('role').value=roles[4];render();drawReport()}));
+  if(role===roles[4]){let note=n('textarea');field(box,'Catatan tindak lanjut fiktif',note);box.append(btn('Simpan tindak lanjut',()=>{if(!note.value.trim()){note.focus();return}r.status='Tindak lanjut selesai';save('Tindak lanjut #'+r.id+': '+note.value.trim());drawReport()}))}
+ }else if(r.status==='Menunggu pemeriksaan')box.append(n('p','Menunggu pemeriksaan.'));
+ else box.append(n('p','Status laporan sudah diperbarui.'));
+}
+</script>
+
+
 <script>
 const roles=['Operator Desa/Kelurahan','Operator Kecamatan','Operator Kabupaten','Pengelola DTSEN','Petugas Bidang','Admin Kabupaten'];
 const districts=['Bantimurung','Bontoa','Camba','Cenrana','Lau','Mallawa','Mandai','Maros Baru','Marusu','Moncongloe','Simbang','Tanralili','Tompobulu','Turikale'];
@@ -33,7 +92,7 @@ function render(){
  let b=n('button','Kirim laporan contoh');b.type='submit';form.append(b);form.onsubmit=e=>{e.preventDefault();let village=el('village').value.trim();if(!village){message('Isi desa contoh.',true);return}let id=Math.max(0,...records.map(r=>r.id))+1;records.unshift({id,district:el('district').value,village,service:service.value,date:date.value,qty:Number(qty.value),status:'Menunggu pemeriksaan'});selected=id;save('Laporan #'+id+' dikirim')};f.append(form)
  }else f.append(n('h2','Panduan peran'),n('p',({[roles[1]]:'Pilih laporan wilayah untuk mencatat pemantauan.',[roles[2]]:'Periksa laporan yang masuk, minta perbaikan, tolak, atau teruskan.',[roles[3]]:'Setujui laporan yang telah diperiksa.',[roles[4]]:'Catat tindak lanjut laporan PPKS yang diarahkan ke bidang.',[roles[5]]:'Lihat rekap seluruh laporan dan riwayat.'})[role]));
  let visible=role===roles[1]?records.filter(r=>r.district===el('district').value):records;
- el('rows').replaceChildren();for(let r of visible){let tr=n('tr');for(let v of ['#'+r.id,r.village+' / '+r.district,r.service,r.status])tr.append(n('td',v));let td=n('td');td.append(btn('Lihat',()=>{selected=r.id;render()},true));tr.append(td);el('rows').append(tr)}
+ el('rows').replaceChildren();for(let r of visible){let tr=n('tr');for(let v of ['#'+r.id,r.village+' / '+r.district,r.service,r.status])tr.append(n('td',v));let td=n('td');let view=btn(r.status==='Menunggu pemeriksaan'?'Lihat / Verifikasi':'Lihat',()=>openReport(r.id,view),true);td.append(view);tr.append(td);el('rows').append(tr)}
  if(!visible.some(r=>r.id===selected))selected=0;
  let a=el('action');a.replaceChildren();let r=visible.find(r=>r.id===selected);if(r){
  a.append(n('h2','Laporan #'+r.id),n('p',r.service+' · '+r.status),n('p',r.date+' | '+r.qty+' layanan','muted'));if(r.note)a.append(n('p','Catatan pemeriksaan: '+r.note));
