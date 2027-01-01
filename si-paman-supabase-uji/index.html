@@ -5,6 +5,8 @@
 </style>
 <style>
 .kpi{background:#e8f3f1;padding:15px;border-radius:12px;border-top:3px solid #00877c}.kpi strong{display:block;font-size:29px;color:#006c70}.barrow{margin:10px 0}.bartrack{height:9px;background:#e0e9ec;border-radius:10px;overflow:hidden}.barfill{height:100%;background:linear-gradient(90deg,#007b79,#e5b836);border-radius:10px}.dashcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:18px}
+.homecard{display:block;text-align:left;background:#e8f3f1;color:#173747;border-top:3px solid #00877c;padding:15px;margin:0}
+.homecard strong{display:block;font-size:29px;color:#006c70}.homecard:focus-visible{outline:3px solid #006c70;outline-offset:2px}
 </style>
 <main><header><small>Dinas Sosial Kabupaten Maros</small><h1>Si PamaN</h1>Perlindungan Sosial Berbasis DTSEN</header>
 <p class="warn">Uji coba bersama. Gunakan data fiktif saja. Jangan masukkan NIK, nama warga, atau dokumen asli.</p>
@@ -14,6 +16,9 @@
 <form id="newpass" hidden><label>Password baru</label><input id="pwnew" type="password" minlength="12" autocomplete="new-password" required><label>Ulangi password baru</label><input id="pwrepeat" type="password" minlength="12" autocomplete="new-password" required><button>Simpan password baru</button></form></section>
 <p id="msg" role="status" aria-live="polite"></p>
 <div id="app" hidden><section><h2 id="identity"></h2><button id="refresh">Muat ulang laporan</button><button id="logout">Keluar</button></section>
+<section id="rolehome"><h2 id="homeheading">Halaman Utama</h2>
+<p id="homedesc" class="muted"></p><div id="homecards" class="grid"></div>
+<div id="homeactions"></div></section>
 <section id="leader" hidden><h2>Dashboard Pimpinan</h2><p class="muted">Rekap proses internal berdasarkan tanggal kegiatan. Angka uji coba.</p>
 <div class="grid"><div><label for="awal">Dari tanggal</label><input id="awal" type="date"></div><div><label for="akhir">Sampai tanggal</label><input id="akhir" type="date"></div></div>
 <button id="filterdash">Tampilkan rekap</button><button id="cleardash">Semua tanggal</button>
@@ -56,7 +61,8 @@
 <label>Jenis layanan</label><select id="layanan" required></select><div id="bidangwrap" hidden><label>Bidang PPKS</label><select id="bidang"><option>Rehabilitasi Sosial</option><option>Perlindungan dan Jaminan Sosial</option><option>Pemberdayaan Sosial</option><option>Penanganan Fakir Miskin</option></select></div>
 <div class="grid"><div><label>Tanggal kegiatan</label><input type="date" id="tanggal" required></div><div><label>Jumlah</label><input type="number" min="1" value="1" id="jumlah" required></div></div>
 <label>Catatan fiktif</label><textarea id="catatan" maxlength="500"></textarea><button>Kirim laporan</button></form></section>
-<section><h2>Rekap dan antrean</h2><div id="summary"></div><div id="list"></div></section></div></main>
+<section id="queue"><h2>Rekap dan antrean</h2><div id="summary"></div>
+<button id="clearfilter" hidden type="button">Tampilkan semua laporan</button><div id="list"></div></section></div></main>
 <script>
 const base='https://jqkupvixuuuzkydgpetg.supabase.co',key='sb_publishable_L4q9y1qz6EwiBpMHFCBgHg__b-4b0nr';
 const $=id=>document.getElementById(id);let session=null,profile=null,kecs=[],desas=[],services=[];
@@ -305,11 +311,53 @@ async function load(){
  $('impact').hidden=$('leader').hidden;if(!$('impact').hidden){impactDates();await compareImpact()}
  regions();serviceChange();await reports();await notifications();await dashboard();
 }
+let queueFilter=null;
+function goToSection(id){
+ const el=$(id);if(el&&!el.hidden)el.scrollIntoView({behavior:'smooth',block:'start'});
+}
+function renderHome(rows){
+ if(!profile)return;
+ const role=profile.peran,op=['operator_desa','operator_kecamatan'].includes(role);
+ const names={operator_desa:'Operator Desa',operator_kecamatan:'Operator Kecamatan',
+  operator_kabupaten:'Operator Kabupaten',petugas_bidang:'Petugas Bidang',
+  pengelola_dtsen:'Pengelola DTSEN',admin_kabupaten:'Admin Kabupaten'};
+ $('homeheading').textContent='Halaman Utama · '+(names[role]||'Petugas');
+ $('homedesc').textContent=op?'Ringkasan laporan yang Anda kirim.':'Ringkasan laporan yang dapat Anda akses.';
+ const visible=op?rows.filter(l=>l.pelapor_id===session.user.id):rows;
+ const count=fn=>visible.filter(fn).length;
+ const finished=l=>['disetujui','tindak_lanjut_selesai'].includes(l.status);
+ let cards=[['Total laporan',visible.length,null]];
+ if(role==='operator_kabupaten')cards.push(['Menunggu pemeriksaan',count(l=>l.status==='menunggu_pemeriksaan'),'menunggu_pemeriksaan']);
+ else if(['petugas_bidang','pengelola_dtsen'].includes(role))cards.push(['Menunggu tindak lanjut',count(l=>l.status==='menunggu_persetujuan'),'menunggu_persetujuan']);
+ else cards.push(['Menunggu pemeriksaan',count(l=>l.status==='menunggu_pemeriksaan'),'menunggu_pemeriksaan'],
+  ['Menunggu tindak lanjut',count(l=>l.status==='menunggu_persetujuan'),'menunggu_persetujuan']);
+ cards.push(['Perlu perbaikan',count(l=>l.status==='perlu_perbaikan'),'perlu_perbaikan'],
+  ['Selesai',count(finished),'selesai_semua']);
+ const box=$('homecards');box.replaceChildren();
+ for(const [label,n,status] of cards){
+  const b=document.createElement('button');b.type='button';b.className='homecard';
+  const strong=document.createElement('strong');strong.textContent=n;
+  b.append(strong,document.createTextNode(label));
+  b.onclick=()=>{queueFilter={status,own:op};reports().then(()=>goToSection('queue')).catch(e=>message(e.message))};
+  box.append(b);
+ }
+ const actions=$('homeactions');actions.replaceChildren();
+ const links=op?[['Buat laporan','compose'],['Notifikasi saya','notifpanel']]:
+  role==='admin_kabupaten'?[['Dashboard pimpinan','leader'],['Administrasi petugas','staffpanel']]:
+  [['Buka antrean','queue'],...(role!=='petugas_bidang'?[['Dashboard pimpinan','leader']]:[])];
+ for(const [label,id] of links){const b=document.createElement('button');b.type='button';b.textContent=label;
+  b.onclick=()=>goToSection(id);actions.append(b)}
+}
+$('clearfilter').onclick=()=>{queueFilter=null;reports().catch(e=>message(e.message))};
 async function reports(){
  const rows=await api('/rest/v1/sp_laporan?select=*&order=dibuat_pada.desc');
- $('summary').textContent=rows.length+' laporan yang dapat Anda lihat.';
+ renderHome(rows);
+ const shown=queueFilter?rows.filter(l=>(!queueFilter.own||l.pelapor_id===session.user.id)&&
+  (!queueFilter.status||(queueFilter.status==='selesai_semua'?['disetujui','tindak_lanjut_selesai'].includes(l.status):l.status===queueFilter.status))):rows;
+ $('clearfilter').hidden=!queueFilter;
+ $('summary').textContent=queueFilter?shown.length+' laporan sesuai ringkasan.':rows.length+' laporan yang dapat Anda lihat.';
  $('list').replaceChildren();
- for(const l of rows){
+ for(const l of shown){
   const card=document.createElement('article'), h=document.createElement('h3');
   h.textContent=services.find(s=>s.id===l.layanan_id)?.nama||'Layanan';card.append(h);
   const p=document.createElement('p');p.textContent=[kecs.find(k=>k.id===l.kecamatan_id)?.nama,desas.find(d=>d.id===l.desa_id)?.nama,l.tanggal_kegiatan,'Jumlah '+l.jumlah,labels[l.status]||l.status,l.bidang,l.catatan].filter(Boolean).join(' · ');card.append(p);
