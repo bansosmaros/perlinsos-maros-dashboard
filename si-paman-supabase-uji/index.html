@@ -34,6 +34,46 @@ function regions(){
  if(profile?.peran==='operator_desa'){sel.value=String(profile.desa_id);sel.disabled=true}
 }
 function serviceChange(){ $('bidangwrap').hidden=services.find(s=>String(s.id)===$('layanan').value)?.nama!=='Laporan PPKS' }
+const bucket='sp-bukti-uji';
+async function uploadProof(l,file){
+ const ext={'application/pdf':'pdf','image/jpeg':'jpg','image/png':'png'}[file.type];
+ if(!ext||file.size>5242880)throw Error('Gunakan PDF, JPG, atau PNG maksimal 5 MB.');
+ const path=l.id+'/'+crypto.randomUUID()+'.'+ext;
+ const r=await fetch(base+'/storage/v1/object/'+bucket+'/'+path,{method:'POST',
+   headers:{apikey:key,Authorization:'Bearer '+session.access_token,'Content-Type':file.type},body:file});
+ if(!r.ok)throw Error('Unggah gagal. Periksa jenis berkas dan izin akses.');
+ await rpc('sp_daftar_bukti',{p_nama:'Bukti uji.'+ext,p_object:path});
+}
+async function downloadProof(doc){
+ const r=await fetch(base+'/storage/v1/object/authenticated/'+bucket+'/'+doc.object_name,
+   {headers:{apikey:key,Authorization:'Bearer '+session.access_token}});
+ if(!r.ok)throw Error('Berkas tidak dapat diakses.');
+ const url=URL.createObjectURL(await r.blob()), a=document.createElement('a');
+ a.href=url;a.download=doc.nama;document.body.append(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+function proofControls(card,l){
+ const area=document.createElement('div');card.append(area);
+ if(l.pelapor_id===session.user.id&&['menunggu_pemeriksaan','perlu_perbaikan'].includes(l.status)){
+  const label=document.createElement('label');label.textContent='Unggah bukti fiktif (PDF/JPG/PNG, maksimal 5 MB)';
+  const file=document.createElement('input');file.type='file';file.accept='.pdf,.jpg,.jpeg,.png';
+  const send=document.createElement('button');send.textContent='Unggah bukti';send.type='button';
+  send.onclick=async()=>{if(!file.files[0]){message('Pilih berkas uji terlebih dahulu.');return}
+   send.disabled=true;try{await uploadProof(l,file.files[0]);message('Bukti tersimpan.');await reports()}
+   catch(e){message(e.message)}finally{send.disabled=false}};
+  area.append(label,file,send);
+ }
+ const view=document.createElement('button');view.textContent='Lihat bukti';view.type='button';
+ view.onclick=async()=>{try{
+  const docs=await api('/rest/v1/sp_dokumen?select=nama,object_name&laporan_id=eq.'+l.id);
+  const box=document.createElement('div');
+  if(!docs.length)box.textContent='Belum ada bukti terdaftar.';
+  for(const doc of docs){const b=document.createElement('button');b.textContent='Unduh '+doc.nama;
+   b.onclick=()=>downloadProof(doc).catch(e=>message(e.message));box.append(b)}
+  view.replaceWith(box);
+ }catch(e){message('Bukti belum tersedia: '+e.message)}};
+ area.append(view);
+}
 async function load(){
  const [ks,ds,ss]=await Promise.all([get('sp_kecamatan'),get('sp_desa'),get('sp_layanan')]);kecs=ks;desas=ds;services=ss;
  $('kec').replaceChildren();kecs.forEach(k=>option($('kec'),k.id,k.nama));
@@ -71,7 +111,7 @@ async function reports(){
   const history=document.createElement('button');history.textContent='Riwayat';history.onclick=async()=>{try{
    const items=await api('/rest/v1/sp_riwayat?select=tindakan,catatan,waktu&laporan_id=eq.'+l.id+'&order=waktu.asc');
    const box=document.createElement('p');box.textContent=items.map(i=>[i.waktu,i.tindakan,i.catatan].filter(Boolean).join(' · ')).join('\n')||'Belum ada riwayat';box.style.whiteSpace='pre-line';card.append(box);history.remove();
-  }catch(e){message(e.message)}};card.append(history);$('list').append(card);
+  }catch(e){message(e.message)}};card.append(history);proofControls(card,l);$('list').append(card);
  }
 }
 $('login').onsubmit=async e=>{e.preventDefault();message('Menghubungkan…');try{
