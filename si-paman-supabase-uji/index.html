@@ -45,6 +45,11 @@
 <button>Daftarkan penugasan</button></form><p id="staffmsg" role="status"></p>
 <h3>Daftar petugas</h3><div id="stafflist"></div>
 <button id="auditbtn">Lihat riwayat administrasi</button><div id="staffaudit"></div></section>
+<section id="notifpanel" hidden><h2>Notifikasi Laporan Saya</h2>
+<p class="muted">Perubahan status pada laporan yang Anda kirim.</p>
+<p id="notifcount" role="status" aria-live="polite"></p>
+<button id="readall" type="button">Tandai semua yang tampil sudah dibaca</button>
+<div id="notiflist"></div></section>
 <section id="compose" hidden><h2>Buat laporan uji</h2><form id="report"><div class="grid"><div><label>Kecamatan</label><select id="kec" required></select></div><div><label>Desa/Kelurahan</label><select id="desa"></select></div></div>
 <label>Jenis layanan</label><select id="layanan" required></select><div id="bidangwrap" hidden><label>Bidang PPKS</label><select id="bidang"><option>Rehabilitasi Sosial</option><option>Perlindungan dan Jaminan Sosial</option><option>Pemberdayaan Sosial</option><option>Penanganan Fakir Miskin</option></select></div>
 <div class="grid"><div><label>Tanggal kegiatan</label><input type="date" id="tanggal" required></div><div><label>Jumlah</label><input type="number" min="1" value="1" id="jumlah" required></div></div>
@@ -204,6 +209,35 @@ $('auditbtn').onclick=async()=>{try{
   staffRows.find(s=>s.user_id===r.aktor)?.nama||'Admin',r.tindakan,staffRows.find(s=>s.user_id===r.target)?.nama].filter(Boolean).join(' · ');el.append(p)}
  if(!rows.length)el.textContent='Belum ada perubahan tercatat.';
 }catch(e){$('staffmsg').textContent=e.message}};
+let notificationRows=[];
+const notificationLabels={perbaikan:'Perlu perbaikan',tolak:'Ditolak',teruskan:'Diteruskan',
+ setujui:'Disetujui',selesaikan:'Tindak lanjut selesai'};
+async function notifications(){
+ if($('notifpanel').hidden)return;
+ try{
+  notificationRows=await rpc('sp_notifikasi_saya',{});
+  const unread=notificationRows.filter(n=>!n.sudah_dibaca).length;
+  $('notifcount').textContent=unread+' belum dibaca · '+notificationRows.length+' notifikasi terakhir';
+  $('readall').disabled=!unread;
+  const list=$('notiflist');list.replaceChildren();
+  for(const n of notificationRows){
+   const card=document.createElement('article'), title=document.createElement('strong');
+   title.textContent=(notificationLabels[n.tindakan]||n.tindakan)+(n.sudah_dibaca?' · Sudah dibaca':' · Baru');
+   const detail=document.createElement('p');
+   detail.textContent=[n.layanan,new Date(n.waktu).toLocaleString('id-ID',{timeZone:'Asia/Makassar'}),
+    'Laporan '+n.laporan_id.slice(0,8),n.catatan].filter(Boolean).join(' · ');
+   card.append(title,detail);
+   if(!n.sudah_dibaca){const b=document.createElement('button');b.textContent='Tandai sudah dibaca';
+    b.onclick=()=>markNotifications([n.riwayat_id]);card.append(b)}
+   list.append(card);
+  }
+ }catch(e){$('notifcount').textContent='Notifikasi belum tersedia: '+e.message}
+}
+async function markNotifications(ids){
+ try{await rpc('sp_notifikasi_tandai_baca',{p_ids:ids});await notifications()}
+ catch(e){$('notifcount').textContent=e.message}
+}
+$('readall').onclick=()=>markNotifications(notificationRows.filter(n=>!n.sudah_dibaca).map(n=>n.riwayat_id));
 function regions(){
  const sel=$('desa');sel.replaceChildren();option(sel,'','Tanpa desa (kecamatan)');
  desas.filter(d=>String(d.kecamatan_id)===$('kec').value).forEach(d=>option(sel,d.id,d.nama));
@@ -255,6 +289,7 @@ async function load(){
  $('kec').replaceChildren();kecs.forEach(k=>option($('kec'),k.id,k.nama));
  $('layanan').replaceChildren();services.forEach(s=>option($('layanan'),s.id,s.nama));
  const op=['operator_desa','operator_kecamatan'].includes(profile.peran);
+ $('notifpanel').hidden=!op;
  if(op){$('kec').value=String(profile.kecamatan_id);$('kec').disabled=true}
  $('compose').hidden=!op;
  $('leader').hidden=!['admin_kabupaten','operator_kabupaten','pengelola_dtsen'].includes(profile.peran);
@@ -263,7 +298,7 @@ async function load(){
   $('staffkec').replaceChildren();kecs.forEach(k=>option($('staffkec'),k.id,k.nama));staffRegion();await staffList();
  }
  $('impact').hidden=$('leader').hidden;if(!$('impact').hidden){impactDates();await compareImpact()}
- regions();serviceChange();await reports();await dashboard();
+ regions();serviceChange();await reports();await notifications();await dashboard();
 }
 async function reports(){
  const rows=await api('/rest/v1/sp_laporan?select=*&order=dibuat_pada.desc');
@@ -311,6 +346,6 @@ $('report').onsubmit=async e=>{e.preventDefault();try{
  $('catatan').value='';message('Laporan terkirim.');await reports();
  }catch(err){message(err.message)}};
 $('kec').onchange=regions;$('layanan').onchange=serviceChange;
-$('refresh').onclick=()=>reports().then(()=>dashboard()).then(()=>message('Laporan diperbarui.')).catch(e=>message(e.message));
+$('refresh').onclick=()=>reports().then(()=>notifications()).then(()=>dashboard()).then(()=>message('Laporan diperbarui.')).catch(e=>message(e.message));
 $('logout').onclick=async()=>{try{await api('/auth/v1/logout?scope=local',{},'POST')}catch{}session=null;profile=null;$('app').hidden=true;$('auth').hidden=false;$('password').value='';message('Sesi halaman ditutup.')};
 </script></html>
