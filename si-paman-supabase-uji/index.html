@@ -20,6 +20,16 @@
 <p id="dashmsg" role="status"></p><div id="kpis" class="grid"></div>
 <div class="dashcols"><div><h3>Sebaran kecamatan</h3><div id="dashwil"></div></div><div><h3>Jenis layanan</h3><div id="dashlay"></div></div></div>
 </section>
+<section id="impact" hidden><h2>Dashboard Dampak Inovasi</h2>
+<p class="muted">Evaluasi data uji berdasarkan tanggal kegiatan. Volume layanan menghitung jumlah pada laporan selesai dan dapat mencakup layanan berulang kepada orang yang sama.</p>
+<div class="dashcols">
+<div><h3>Periode pembanding</h3><label for="a1">Dari</label><input id="a1" type="date"><label for="a2">Sampai</label><input id="a2" type="date"></div>
+<div><h3>Periode evaluasi</h3><label for="b1">Dari</label><input id="b1" type="date"><label for="b2">Sampai</label><input id="b2" type="date"></div>
+</div><button id="compare">Bandingkan periode</button><p id="impactmsg" role="status"></p>
+<div id="impacttable"></div><div class="dashcols"><div><h3>Cakupan wilayah evaluasi</h3><div id="impactwil"></div></div>
+<div><h3>Volume layanan evaluasi</h3><div id="impactlay"></div></div></div>
+<p class="muted">Perubahan antarperiode bersifat deskriptif. Penilaian dampak memerlukan data terverifikasi dan dasar pembanding yang sepadan.</p>
+</section>
 <section id="compose" hidden><h2>Buat laporan uji</h2><form id="report"><div class="grid"><div><label>Kecamatan</label><select id="kec" required></select></div><div><label>Desa/Kelurahan</label><select id="desa"></select></div></div>
 <label>Jenis layanan</label><select id="layanan" required></select><div id="bidangwrap" hidden><label>Bidang PPKS</label><select id="bidang"><option>Rehabilitasi Sosial</option><option>Perlindungan dan Jaminan Sosial</option><option>Pemberdayaan Sosial</option><option>Penanganan Fakir Miskin</option></select></div>
 <div class="grid"><div><label>Tanggal kegiatan</label><input type="date" id="tanggal" required></div><div><label>Jumlah</label><input type="number" min="1" value="1" id="jumlah" required></div></div>
@@ -72,7 +82,7 @@ $('newpass').onsubmit=async e=>{e.preventDefault();
 function bars(id,rows,detail){
  const el=$(id);el.replaceChildren();const max=Math.max(1,...rows.map(r=>r.total));
  for(const r of rows){const row=document.createElement('div');row.className='barrow';
-  const title=document.createElement('div');title.textContent=r.nama+' · '+r.total+(detail?' (selesai '+r.selesai+')':'');
+  const title=document.createElement('div');title.textContent=r.nama+' · '+r.total+(detail?' ('+(detail===true?'selesai':detail)+' '+r.selesai+')':'');
   const track=document.createElement('div');track.className='bartrack';
   const fill=document.createElement('div');fill.className='barfill';fill.style.width=(100*r.total/max)+'%';
   track.append(fill);row.append(title,track);el.append(row)}
@@ -94,6 +104,45 @@ async function dashboard(){
 }
 $('filterdash').onclick=dashboard;
 $('cleardash').onclick=()=>{$('awal').value='';$('akhir').value='';dashboard()};
+function impactDates(){
+ if($('a1').value)return;
+ const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Makassar',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+ const get=t=>Number(parts.find(p=>p.type===t).value), y=get('year'),m=get('month');
+ const iso=d=>d.toISOString().slice(0,10);
+ $('a1').value=iso(new Date(Date.UTC(y,m-2,1)));$('a2').value=iso(new Date(Date.UTC(y,m-1,0)));
+ $('b1').value=iso(new Date(Date.UTC(y,m-1,1)));$('b2').value=iso(new Date(Date.UTC(y,m,0)));
+}
+async function compareImpact(){
+ const [a1,a2,b1,b2]=['a1','a2','b1','b2'].map(id=>$(id).value);
+ const msg=$('impactmsg');$('impacttable').replaceChildren();$('impactwil').replaceChildren();$('impactlay').replaceChildren();
+ if(!a1||!a2||!b1||!b2||a1>a2||b1>b2){msg.textContent='Isi kedua rentang tanggal dengan benar.';return}
+ msg.textContent='Memuat perbandingan…';$('compare').disabled=true;
+ try{
+  const [a,b]=await Promise.all([rpc('sp_dampak_inovasi',{p_awal:a1,p_akhir:a2}),rpc('sp_dampak_inovasi',{p_awal:b1,p_akhir:b2})]);
+  const rate=d=>d.laporan_masuk?100*d.laporan_selesai/d.laporan_masuk:null;
+  const rows=[['Laporan masuk',a.laporan_masuk,b.laporan_masuk],['Laporan selesai',a.laporan_selesai,b.laporan_selesai],
+   ['Volume layanan selesai',a.volume_selesai,b.volume_selesai],['Desa dengan layanan selesai',a.desa,b.desa],
+   ['Kecamatan dengan layanan selesai',a.kecamatan,b.kecamatan],['Laporan PPKS selesai',a.ppks_selesai,b.ppks_selesai],
+   ['Persentase selesai',rate(a),rate(b),'%'],['Rata-rata waktu selesai',a.rata_jam,b.rata_jam,' jam']];
+  const table=document.createElement('table');table.style.cssText='width:100%;border-collapse:collapse;margin:15px 0';
+  const head=table.createTHead().insertRow();for(const s of ['Indikator','Pembanding','Evaluasi','Selisih']){
+   const th=document.createElement('th');th.textContent=s;th.style.textAlign='left';head.append(th)}
+  const body=table.createTBody();
+  for(const [label,x,y,unit=''] of rows){
+   const tr=body.insertRow(),fmt=v=>v===null?'—':Number(v).toLocaleString('id-ID',{maximumFractionDigits:2})+unit;
+   const diff=x===null||y===null?null:Number(y)-Number(x);
+   const delta=diff===null?'—':(diff>0?'+':'')+Number(diff).toLocaleString('id-ID',{maximumFractionDigits:2})+(unit==='%'?' poin persentase':unit);
+   for(const s of [label,fmt(x),fmt(y),delta]){
+    const td=tr.insertCell();td.textContent=s;td.style.cssText='padding:8px 4px;border-bottom:1px solid #d7e2e4'}
+  }
+  $('impacttable').append(table);
+  bars('impactwil',b.wilayah.map(w=>({nama:w.nama,total:w.laporan_selesai,selesai:w.desa_terlayani})),'desa');
+  bars('impactlay',b.jenis.map(j=>({nama:j.nama,total:j.volume})),false);
+  msg.textContent='Perbandingan diperbarui. Grafik wilayah menunjukkan laporan selesai dan jumlah desa.';
+ }catch(e){msg.textContent='Rekap belum tersedia: '+e.message}
+ finally{$('compare').disabled=false}
+}
+$('compare').onclick=compareImpact;
 function option(sel,value,label){const o=document.createElement('option');o.value=value;o.textContent=label;sel.append(o)}
 function regions(){
  const sel=$('desa');sel.replaceChildren();option(sel,'','Tanpa desa (kecamatan)');
@@ -149,6 +198,7 @@ async function load(){
  if(op){$('kec').value=String(profile.kecamatan_id);$('kec').disabled=true}
  $('compose').hidden=!op;
  $('leader').hidden=!['admin_kabupaten','operator_kabupaten','pengelola_dtsen'].includes(profile.peran);
+ $('impact').hidden=$('leader').hidden;if(!$('impact').hidden){impactDates();await compareImpact()}
  regions();serviceChange();await reports();await dashboard();
 }
 async function reports(){
