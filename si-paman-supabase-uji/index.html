@@ -8,7 +8,10 @@
 </style>
 <main><header><small>Dinas Sosial Kabupaten Maros</small><h1>Si PamaN</h1>Perlindungan Sosial Berbasis DTSEN</header>
 <p class="warn">Uji coba bersama. Gunakan data fiktif saja. Jangan masukkan NIK, nama warga, atau dokumen asli.</p>
-<section id="auth"><h2>Login petugas</h2><form id="login"><label>Email</label><input id="email" type="email" autocomplete="username" required><label>Password</label><input id="password" type="password" autocomplete="current-password" required><button>Masuk</button></form></section>
+<section id="auth"><h2>Login petugas</h2><form id="login"><label>Email</label><input id="email" type="email" autocomplete="username" required><label>Password</label><input id="password" type="password" autocomplete="current-password" required><button>Masuk</button></form>
+<button id="forgot" type="button">Lupa password</button>
+<form id="recover" hidden><label>Email akun Si PamaN</label><input id="recoveremail" type="email" autocomplete="email" required><button>Kirim tautan pemulihan</button><button id="backlogin" type="button">Kembali</button></form>
+<form id="newpass" hidden><label>Password baru</label><input id="pwnew" type="password" minlength="12" autocomplete="new-password" required><label>Ulangi password baru</label><input id="pwrepeat" type="password" minlength="12" autocomplete="new-password" required><button>Simpan password baru</button></form></section>
 <p id="msg" role="status" aria-live="polite"></p>
 <div id="app" hidden><section><h2 id="identity"></h2><button id="refresh">Muat ulang laporan</button><button id="logout">Keluar</button></section>
 <section id="leader" hidden><h2>Dashboard Pimpinan</h2><p class="muted">Rekap proses internal berdasarkan tanggal kegiatan. Angka uji coba.</p>
@@ -36,6 +39,36 @@ async function api(path,body,method='GET'){
 const get=table=>api('/rest/v1/'+table+'?select=*');
 const rpc=(name,body)=>api('/rest/v1/rpc/'+name,body,'POST');
 function message(s){$('msg').textContent=s}
+let recoveryToken=null;
+const fragment=new URLSearchParams(location.hash.slice(1));
+if(fragment.get('type')==='recovery'&&fragment.get('access_token')){
+ recoveryToken=fragment.get('access_token');
+ history.replaceState(null,'',location.pathname+location.search);
+ $('login').hidden=true;$('forgot').hidden=true;$('newpass').hidden=false;
+ message('Masukkan password baru untuk akun Anda.');
+}
+$('forgot').onclick=()=>{$('login').hidden=true;$('forgot').hidden=true;$('recover').hidden=false;
+ $('recoveremail').value=$('email').value;message('Masukkan email akun yang Anda kuasai.')};
+$('backlogin').onclick=()=>{$('recover').hidden=true;$('login').hidden=false;$('forgot').hidden=false;message('')};
+$('recover').onsubmit=async e=>{e.preventDefault();try{
+ const redirect=location.origin+location.pathname;
+ const r=await fetch(base+'/auth/v1/recover?redirect_to='+encodeURIComponent(redirect),{
+  method:'POST',headers:{apikey:key,'Content-Type':'application/json'},body:JSON.stringify({email:$('recoveremail').value.trim()})});
+ if(!r.ok)throw Error('Permintaan gagal. Coba kembali setelah beberapa saat.');
+ message('Jika email terdaftar dan pengiriman tersedia, tautan pemulihan akan dikirim. Periksa kotak masuk dan spam.');
+}catch(err){message(err.message)}};
+$('newpass').onsubmit=async e=>{e.preventDefault();
+ if($('pwnew').value!==$('pwrepeat').value){message('Password baru belum sama.');return}
+ try{
+  const r=await fetch(base+'/auth/v1/user',{method:'PUT',
+   headers:{apikey:key,Authorization:'Bearer '+recoveryToken,'Content-Type':'application/json'},
+   body:JSON.stringify({password:$('pwnew').value})});
+  if(!r.ok)throw Error('Password belum berubah. Tautan mungkin kedaluwarsa; minta tautan baru.');
+  recoveryToken=null;$('pwnew').value='';$('pwrepeat').value='';
+  $('newpass').hidden=true;$('login').hidden=false;$('forgot').hidden=false;
+  message('Password berhasil diubah. Silakan masuk dengan password baru.');
+ }catch(err){message(err.message)}
+};
 function bars(id,rows,detail){
  const el=$(id);el.replaceChildren();const max=Math.max(1,...rows.map(r=>r.total));
  for(const r of rows){const row=document.createElement('div');row.className='barrow';
