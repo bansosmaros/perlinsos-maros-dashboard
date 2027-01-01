@@ -49,7 +49,9 @@
 <p class="muted">Perubahan status pada laporan yang Anda kirim.</p>
 <p id="notifcount" role="status" aria-live="polite"></p>
 <button id="readall" type="button">Tandai semua yang tampil sudah dibaca</button>
-<div id="notiflist"></div></section>
+<h3 style="margin-top:18px">Notifikasi baru</h3><div id="notiflist"></div>
+<details id="notifhistory" style="margin-top:18px"><summary style="cursor:pointer;font-weight:650">Riwayat sudah dibaca</summary>
+<div id="notifread"></div></details></section>
 <section id="compose" hidden><h2>Buat laporan uji</h2><form id="report"><div class="grid"><div><label>Kecamatan</label><select id="kec" required></select></div><div><label>Desa/Kelurahan</label><select id="desa"></select></div></div>
 <label>Jenis layanan</label><select id="layanan" required></select><div id="bidangwrap" hidden><label>Bidang PPKS</label><select id="bidang"><option>Rehabilitasi Sosial</option><option>Perlindungan dan Jaminan Sosial</option><option>Pemberdayaan Sosial</option><option>Penanganan Fakir Miskin</option></select></div>
 <div class="grid"><div><label>Tanggal kegiatan</label><input type="date" id="tanggal" required></div><div><label>Jumlah</label><input type="number" min="1" value="1" id="jumlah" required></div></div>
@@ -219,7 +221,10 @@ async function notifications(){
   const unread=notificationRows.filter(n=>!n.sudah_dibaca).length;
   $('notifcount').textContent=unread+' belum dibaca · '+notificationRows.length+' notifikasi terakhir';
   $('readall').disabled=!unread;
-  const list=$('notiflist');list.replaceChildren();
+  const list=$('notiflist'),readList=$('notifread');list.replaceChildren();readList.replaceChildren();
+  $('notifhistory').querySelector('summary').textContent='Riwayat sudah dibaca ('+(notificationRows.length-unread)+')';
+  if(!unread)list.textContent='Tidak ada notifikasi baru.';
+  if(notificationRows.length===unread)readList.textContent='Belum ada notifikasi yang sudah dibaca.';
   for(const n of notificationRows){
    const card=document.createElement('article'), title=document.createElement('strong');
    title.textContent=(notificationLabels[n.tindakan]||n.tindakan)+(n.sudah_dibaca?' · Sudah dibaca':' · Baru');
@@ -229,7 +234,7 @@ async function notifications(){
    card.append(title,detail);
    if(!n.sudah_dibaca){const b=document.createElement('button');b.textContent='Tandai sudah dibaca';
     b.onclick=()=>markNotifications([n.riwayat_id]);card.append(b)}
-   list.append(card);
+   (n.sudah_dibaca?readList:list).append(card);
   }
  }catch(e){$('notifcount').textContent='Notifikasi belum tersedia: '+e.message}
 }
