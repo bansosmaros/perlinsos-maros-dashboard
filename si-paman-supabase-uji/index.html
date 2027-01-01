@@ -1,0 +1,93 @@
+<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Si PamaN | Uji Bersama</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eaf1f3;color:#142d40;font:16px system-ui,sans-serif}main{max-width:1050px;margin:auto;padding:22px}header{background:linear-gradient(120deg,#14243b,#006c70);color:white;padding:24px;border-radius:20px;border-bottom:4px solid #efbc3e}h1,h2,h3{margin:0 0 12px}section,article{background:white;border:1px solid #ccdce0;border-radius:16px;padding:20px;margin-top:16px}label{display:block;margin:10px 0 4px;font-weight:600}input,select,textarea,button{font:inherit;border-radius:8px;padding:10px;border:1px solid #abc0c7;max-width:100%}input,select,textarea{width:100%;background:white;color:#142d40}button{background:#006e70;color:white;border:0;font-weight:650;cursor:pointer;margin:8px 4px 0 0}button:disabled{opacity:.6}p{line-height:1.5}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}.warn{background:#fff1cd;padding:12px;border-radius:10px;margin:12px 0}.muted{color:#496475;font-size:14px}#msg{white-space:pre-line;overflow-wrap:anywhere} [hidden]{display:none!important}
+</style>
+<main><header><small>Dinas Sosial Kabupaten Maros</small><h1>Si PamaN</h1>Perlindungan Sosial Berbasis DTSEN</header>
+<p class="warn">Uji coba bersama. Gunakan data fiktif saja. Jangan masukkan NIK, nama warga, atau dokumen asli.</p>
+<section id="auth"><h2>Login petugas</h2><form id="login"><label>Email</label><input id="email" type="email" autocomplete="username" required><label>Password</label><input id="password" type="password" autocomplete="current-password" required><button>Masuk</button></form></section>
+<p id="msg" role="status" aria-live="polite"></p>
+<div id="app" hidden><section><h2 id="identity"></h2><button id="refresh">Muat ulang laporan</button><button id="logout">Keluar</button></section>
+<section id="compose" hidden><h2>Buat laporan uji</h2><form id="report"><div class="grid"><div><label>Kecamatan</label><select id="kec" required></select></div><div><label>Desa/Kelurahan</label><select id="desa"></select></div></div>
+<label>Jenis layanan</label><select id="layanan" required></select><div id="bidangwrap" hidden><label>Bidang PPKS</label><select id="bidang"><option>Rehabilitasi Sosial</option><option>Perlindungan dan Jaminan Sosial</option><option>Pemberdayaan Sosial</option><option>Penanganan Fakir Miskin</option></select></div>
+<div class="grid"><div><label>Tanggal kegiatan</label><input type="date" id="tanggal" required></div><div><label>Jumlah</label><input type="number" min="1" value="1" id="jumlah" required></div></div>
+<label>Catatan fiktif</label><textarea id="catatan" maxlength="500"></textarea><button>Kirim laporan</button></form></section>
+<section><h2>Rekap dan antrean</h2><div id="summary"></div><div id="list"></div></section></div></main>
+<script>
+const base='https://jqkupvixuuuzkydgpetg.supabase.co',key='sb_publishable_L4q9y1qz6EwiBpMHFCBgHg__b-4b0nr';
+const $=id=>document.getElementById(id);let session=null,profile=null,kecs=[],desas=[],services=[];
+const labels={menunggu_pemeriksaan:'Menunggu pemeriksaan',perlu_perbaikan:'Perlu perbaikan',ditolak:'Ditolak',menunggu_persetujuan:'Menunggu persetujuan / tindak lanjut',disetujui:'Disetujui',tindak_lanjut_selesai:'Tindak lanjut selesai'};
+async function api(path,body,method='GET'){
+ if(session && Date.now()>session.expires_at*1000-30000) throw Error('Sesi berakhir. Silakan keluar dan masuk kembali.');
+ let headers={apikey:key,'Content-Type':'application/json'};if(session)headers.Authorization='Bearer '+session.access_token;
+ const r=await fetch(base+path,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const t=await r.text();let data=null;try{data=t?JSON.parse(t):null}catch{}
+ if(!r.ok)throw Error(data?.message||data?.msg||data?.error_description||'Permintaan gagal');return data;
+}
+const get=table=>api('/rest/v1/'+table+'?select=*');
+const rpc=(name,body)=>api('/rest/v1/rpc/'+name,body,'POST');
+function message(s){$('msg').textContent=s}
+function option(sel,value,label){const o=document.createElement('option');o.value=value;o.textContent=label;sel.append(o)}
+function regions(){
+ const sel=$('desa');sel.replaceChildren();option(sel,'','Tanpa desa (kecamatan)');
+ desas.filter(d=>String(d.kecamatan_id)===$('kec').value).forEach(d=>option(sel,d.id,d.nama));
+ if(profile?.peran==='operator_desa'){sel.value=String(profile.desa_id);sel.disabled=true}
+}
+function serviceChange(){ $('bidangwrap').hidden=services.find(s=>String(s.id)===$('layanan').value)?.nama!=='Laporan PPKS' }
+async function load(){
+ const [ks,ds,ss]=await Promise.all([get('sp_kecamatan'),get('sp_desa'),get('sp_layanan')]);kecs=ks;desas=ds;services=ss;
+ $('kec').replaceChildren();kecs.forEach(k=>option($('kec'),k.id,k.nama));
+ $('layanan').replaceChildren();services.forEach(s=>option($('layanan'),s.id,s.nama));
+ const op=['operator_desa','operator_kecamatan'].includes(profile.peran);
+ if(op){$('kec').value=String(profile.kecamatan_id);$('kec').disabled=true}
+ $('compose').hidden=!op;regions();serviceChange();await reports();
+}
+async function reports(){
+ const rows=await api('/rest/v1/sp_laporan?select=*&order=dibuat_pada.desc');
+ $('summary').textContent=rows.length+' laporan yang dapat Anda lihat.';
+ $('list').replaceChildren();
+ for(const l of rows){
+  const card=document.createElement('article'), h=document.createElement('h3');
+  h.textContent=services.find(s=>s.id===l.layanan_id)?.nama||'Layanan';card.append(h);
+  const p=document.createElement('p');p.textContent=[kecs.find(k=>k.id===l.kecamatan_id)?.nama,desas.find(d=>d.id===l.desa_id)?.nama,l.tanggal_kegiatan,'Jumlah '+l.jumlah,labels[l.status]||l.status,l.bidang,l.catatan].filter(Boolean).join(' · ');card.append(p);
+  let actions=[];
+  if(profile.peran==='operator_kabupaten'&&l.status==='menunggu_pemeriksaan')actions=[['perbaikan','Minta perbaikan'],['tolak','Tolak'],['teruskan','Teruskan']];
+  if(profile.peran==='pengelola_dtsen'&&l.status==='menunggu_persetujuan'&&services.find(s=>s.id===l.layanan_id)?.nama!=='Laporan PPKS')actions=[['setujui','Setujui'],['perbaikan','Minta perbaikan']];
+  if(profile.peran==='petugas_bidang'&&l.status==='menunggu_persetujuan'&&l.bidang===profile.bidang)actions=[['selesaikan','Selesaikan tindak lanjut']];
+  if(l.pelapor_id===session.user.id&&l.status==='perlu_perbaikan')actions=[['edit','Perbaiki dan kirim ulang']];
+  for(const [action,label] of actions){const b=document.createElement('button');b.textContent=label;b.onclick=async()=>{
+   let note=prompt(action==='edit'?'Catatan perbaikan (fiktif)':'Catatan tindakan (fiktif)');if(note===null)return;
+   b.disabled=true;try{
+    let actionSend;
+    if(action==='edit'){
+     const date=prompt('Tanggal kegiatan (YYYY-MM-DD)',l.tanggal_kegiatan);if(date===null)return;
+     const count=prompt('Jumlah',String(l.jumlah));if(count===null)return;
+     await rpc('sp_perbaiki_laporan',{p_id:l.id,p_tanggal:date,p_jumlah:Number(count),p_catatan:note});actionSend='kirim_ulang'
+    } 
+    else actionSend=action;
+    await rpc('sp_tindak_laporan',{p_id:l.id,p_tindakan:actionSend,p_catatan:note});message('Tindakan tercatat.');await reports();
+   }catch(e){message(e.message)}finally{b.disabled=false}
+  };card.append(b)}
+  const history=document.createElement('button');history.textContent='Riwayat';history.onclick=async()=>{try{
+   const items=await api('/rest/v1/sp_riwayat?select=tindakan,catatan,waktu&laporan_id=eq.'+l.id+'&order=waktu.asc');
+   const box=document.createElement('p');box.textContent=items.map(i=>[i.waktu,i.tindakan,i.catatan].filter(Boolean).join(' · ')).join('\n')||'Belum ada riwayat';box.style.whiteSpace='pre-line';card.append(box);history.remove();
+  }catch(e){message(e.message)}};card.append(history);$('list').append(card);
+ }
+}
+$('login').onsubmit=async e=>{e.preventDefault();message('Menghubungkan…');try{
+  session=await api('/auth/v1/token?grant_type=password',{email:$('email').value.trim(),password:$('password').value},'POST');
+  $('password').value='';const profiles=await api('/rest/v1/sp_petugas?select=*&user_id=eq.'+session.user.id);
+  profile=profiles[0];if(!profile?.aktif)throw Error('Peran petugas belum aktif. Hubungi admin.');
+  $('identity').textContent=profile.nama+' · '+profile.peran.replaceAll('_',' ');
+  await load();$('auth').hidden=true;$('app').hidden=false;message('Login berhasil.');
+ }catch(err){session=null;profile=null;message(err.message)}
+};
+$('report').onsubmit=async e=>{e.preventDefault();try{
+ const isPpks=!$('bidangwrap').hidden;
+ await rpc('sp_kirim_laporan',{p_kecamatan:Number($('kec').value),p_desa:$('desa').value?Number($('desa').value):null,p_layanan:Number($('layanan').value),p_tanggal:$('tanggal').value,p_jumlah:Number($('jumlah').value),p_bidang:isPpks?$('bidang').value:null,p_catatan:$('catatan').value});
+ $('catatan').value='';message('Laporan terkirim.');await reports();
+ }catch(err){message(err.message)}};
+$('kec').onchange=regions;$('layanan').onchange=serviceChange;
+$('refresh').onclick=()=>reports().then(()=>message('Laporan diperbarui.')).catch(e=>message(e.message));
+$('logout').onclick=async()=>{try{await api('/auth/v1/logout?scope=local',{},'POST')}catch{}session=null;profile=null;$('app').hidden=true;$('auth').hidden=false;$('password').value='';message('Sesi halaman ditutup.')};
+</script></html>
