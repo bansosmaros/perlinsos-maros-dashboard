@@ -30,6 +30,21 @@
 <div><h3>Volume layanan evaluasi</h3><div id="impactlay"></div></div></div>
 <p class="muted">Perubahan antarperiode bersifat deskriptif. Penilaian dampak memerlukan data terverifikasi dan dasar pembanding yang sepadan.</p>
 </section>
+<section id="staffpanel" hidden><h2>Administrasi Petugas</h2>
+<p class="muted">Kelola penugasan akun uji yang sudah dibuat di Supabase. Cocokkan peran dan wilayah dengan SK penugasan.</p>
+<form id="staffform"><div class="grid"><div><label for="staffemail">Email akun yang sudah dibuat</label><input id="staffemail" type="email" required></div>
+<div><label for="staffname">Nama petugas uji</label><input id="staffname" maxlength="100" required></div></div>
+<label for="staffrole">Peran</label><select id="staffrole"><option value="operator_desa">Operator Desa/Kelurahan</option>
+<option value="operator_kecamatan">Operator Kecamatan</option><option value="operator_kabupaten">Operator Kabupaten</option>
+<option value="pengelola_dtsen">Pengelola DTSEN</option><option value="petugas_bidang">Petugas Bidang</option></select>
+<div id="staffregion"><label for="staffkec">Kecamatan</label><select id="staffkec"></select></div>
+<div id="staffvillage"><label for="staffdesa">Desa/Kelurahan</label><select id="staffdesa"></select></div>
+<div id="stafffield" hidden><label for="staffbidang">Bidang</label><select id="staffbidang">
+<option>Rehabilitasi Sosial</option><option>Perlindungan dan Jaminan Sosial</option>
+<option>Pemberdayaan Sosial</option><option>Penanganan Fakir Miskin</option></select></div>
+<button>Daftarkan penugasan</button></form><p id="staffmsg" role="status"></p>
+<h3>Daftar petugas</h3><div id="stafflist"></div>
+<button id="auditbtn">Lihat riwayat administrasi</button><div id="staffaudit"></div></section>
 <section id="compose" hidden><h2>Buat laporan uji</h2><form id="report"><div class="grid"><div><label>Kecamatan</label><select id="kec" required></select></div><div><label>Desa/Kelurahan</label><select id="desa"></select></div></div>
 <label>Jenis layanan</label><select id="layanan" required></select><div id="bidangwrap" hidden><label>Bidang PPKS</label><select id="bidang"><option>Rehabilitasi Sosial</option><option>Perlindungan dan Jaminan Sosial</option><option>Pemberdayaan Sosial</option><option>Penanganan Fakir Miskin</option></select></div>
 <div class="grid"><div><label>Tanggal kegiatan</label><input type="date" id="tanggal" required></div><div><label>Jumlah</label><input type="number" min="1" value="1" id="jumlah" required></div></div>
@@ -144,6 +159,51 @@ async function compareImpact(){
 }
 $('compare').onclick=compareImpact;
 function option(sel,value,label){const o=document.createElement('option');o.value=value;o.textContent=label;sel.append(o)}
+let staffRows=[];
+function staffRegion(){
+ const role=$('staffrole').value;
+ $('staffregion').hidden=!['operator_desa','operator_kecamatan'].includes(role);
+ $('staffvillage').hidden=role!=='operator_desa';$('stafffield').hidden=role!=='petugas_bidang';
+ const sel=$('staffdesa');sel.replaceChildren();option(sel,'','Pilih desa');
+ desas.filter(d=>String(d.kecamatan_id)===$('staffkec').value).forEach(d=>option(sel,d.id,d.nama));
+}
+async function staffList(){
+ if(profile?.peran!=='admin_kabupaten')return;
+ try{
+  staffRows=await get('sp_petugas');const list=$('stafflist');list.replaceChildren();
+  for(const p of staffRows.sort((a,b)=>a.nama.localeCompare(b.nama))){
+   const card=document.createElement('article'),line=document.createElement('div');
+   line.textContent=[p.nama,p.peran.replaceAll('_',' '),kecs.find(k=>k.id===p.kecamatan_id)?.nama,
+    desas.find(d=>d.id===p.desa_id)?.nama,p.bidang,p.aktif?'Aktif':'Nonaktif'].filter(Boolean).join(' · ');card.append(line);
+   if(p.peran!=='admin_kabupaten'&&p.user_id!==session.user.id){
+    const b=document.createElement('button');b.textContent=p.aktif?'Nonaktifkan':'Aktifkan';
+    b.onclick=async()=>{if(!confirm(b.textContent+' akses '+p.nama+'?'))return;
+     b.disabled=true;try{await rpc('sp_status_petugas',{p_id:p.user_id,p_aktif:!p.aktif});
+      $('staffmsg').textContent='Status diperbarui.';await staffList()}
+     catch(e){$('staffmsg').textContent=e.message}finally{b.disabled=false}};card.append(b)
+   }
+   list.append(card)
+  }
+ }catch(e){$('staffmsg').textContent='Daftar belum tersedia: '+e.message}
+}
+$('staffrole').onchange=staffRegion;$('staffkec').onchange=staffRegion;
+$('staffform').onsubmit=async e=>{
+ e.preventDefault();const role=$('staffrole').value,region=['operator_desa','operator_kecamatan'].includes(role);
+ if(region&&!$('staffkec').value||role==='operator_desa'&&!$('staffdesa').value){$('staffmsg').textContent='Pilih wilayah penugasan.';return}
+ try{
+  await rpc('sp_tetapkan_petugas',{p_email:$('staffemail').value.trim(),p_nama:$('staffname').value.trim(),p_peran:role,
+   p_kecamatan:region?Number($('staffkec').value):null,p_desa:role==='operator_desa'?Number($('staffdesa').value):null,
+   p_bidang:role==='petugas_bidang'?$('staffbidang').value:null});
+  $('staffmsg').textContent='Penugasan tersimpan.';$('staffemail').value='';$('staffname').value='';await staffList();
+ }catch(err){$('staffmsg').textContent=err.message}
+};
+$('auditbtn').onclick=async()=>{try{
+ const rows=await api('/rest/v1/sp_audit_petugas?select=*&order=waktu.desc&limit=100');
+ const el=$('staffaudit');el.replaceChildren();
+ for(const r of rows){const p=document.createElement('p');p.textContent=[new Date(r.waktu).toLocaleString('id-ID',{timeZone:'Asia/Makassar'}),
+  staffRows.find(s=>s.user_id===r.aktor)?.nama||'Admin',r.tindakan,staffRows.find(s=>s.user_id===r.target)?.nama].filter(Boolean).join(' · ');el.append(p)}
+ if(!rows.length)el.textContent='Belum ada perubahan tercatat.';
+}catch(e){$('staffmsg').textContent=e.message}};
 function regions(){
  const sel=$('desa');sel.replaceChildren();option(sel,'','Tanpa desa (kecamatan)');
  desas.filter(d=>String(d.kecamatan_id)===$('kec').value).forEach(d=>option(sel,d.id,d.nama));
@@ -198,6 +258,10 @@ async function load(){
  if(op){$('kec').value=String(profile.kecamatan_id);$('kec').disabled=true}
  $('compose').hidden=!op;
  $('leader').hidden=!['admin_kabupaten','operator_kabupaten','pengelola_dtsen'].includes(profile.peran);
+ $('staffpanel').hidden=profile.peran!=='admin_kabupaten';
+ if(!$('staffpanel').hidden){
+  $('staffkec').replaceChildren();kecs.forEach(k=>option($('staffkec'),k.id,k.nama));staffRegion();await staffList();
+ }
  $('impact').hidden=$('leader').hidden;if(!$('impact').hidden){impactDates();await compareImpact()}
  regions();serviceChange();await reports();await dashboard();
 }
